@@ -1,227 +1,201 @@
-# 📦 **Arma 3 Headless Client Docker Image**
+# Arma 3 Headless Client Docker Images
 
-Welcome to the **Arma 3 Headless Client** repository! This project provides a Docker image to easily deploy and manage multiple Arma 3 headless clients, offloading AI and scripting calculations to boost your Arma 3 server's performance. 🎮💨
+Docker images to run one or more Arma 3 headless clients (HCs) next to an Arma 3 server, so AI and scripts can be
+offloaded from the server.
 
----
+Two images are built from this repository and published on Docker Hub and GHCR:
 
-## ✨ **Features**
-- 🐳 **Dockerized Deployment**: Effortlessly set up Arma 3 headless clients.
-- 📦 **Multi-client Support**: Run multiple clients via `docker compose`.
-- ⚙️ **Fully Configurable**: Customize using environment variables.
-- 🔄 **Automatic Updates**: Auto-install and update server files and mods.
-- 🔁 **Resilient Client Reconnects**: Built-in retry mechanism for reconnects.
-- 📂 **Persistent Data Storage**: Uses Docker volumes to store configuration and logs persistently.
-- 🛠️ **Separate Dockerfiles for Flexibility**: Different Dockerfiles for the updater and clients for better management.
-- 🤖 **Automated Mod Handling**: Automatically handles downloading and updating of mods.
+| Image | Purpose |
+|-------|---------|
+| `mschabhuettl/arma3-hc-docker-updater` | Installs and updates the Arma 3 Dedicated Server files and workshop mods with SteamCMD, then exits. |
+| `mschabhuettl/arma3-hc-docker-client` | Runs `arma3server -client` and restarts it whenever it stops or reports a connection problem. |
 
----
+The same images are available as `ghcr.io/mschabhuettl/arma3-hc-docker-updater` and
+`ghcr.io/mschabhuettl/arma3-hc-docker-client`.
 
-## 🚀 **Getting Started**
+## How it works
 
-### 🏗️ **Option 1: Using Prebuilt Images**
-The simplest way to get started is to use the prebuilt images hosted on Docker Hub.
+- The updater downloads app 233780 (Arma 3 Dedicated Server) and every mod listed in `ARMA_MODS` into the
+  `arma3_data` volume. The Linux server needs lowercase file names, so it then mirrors each mod as
+  `/arma3/mods/@<id>` with lowercase paths, using symlinks to the downloaded files. Only missing or outdated links
+  are changed on later runs.
+- Each client container starts `/arma3/arma3server` as a headless client with a unique name
+  (`HC_NAME_PREFIX` plus a random ID). The client is restarted after `HC_RESTART_DELAY` seconds when:
+  - the process exits for any reason,
+  - its output contains `kicked`, `authentication failed`, `Invalid ticket` or `not responding`,
+  - it printed nothing for `HC_IDLE_TIMEOUT` seconds (off by default).
+- `docker stop` stops the client cleanly: SIGTERM first, SIGKILL after 5 seconds.
+- Both images run their processes as the unprivileged user `arma3` (uid 1000). The container starts as root only to
+  fix the ownership of its volumes and then drops privileges.
 
-#### 1️⃣ **Clone the Repository**
+## Quick start
+
+Requirements: Docker with the Compose plugin, and a Steam account that owns Arma 3. Anonymous Steam login cannot
+download the server files ("No subscription").
+
+1. Clone the repository:
+
+   ```bash
+   git clone https://github.com/mschabhuettl/arma3-hc-docker.git
+   cd arma3-hc-docker
+   ```
+
+2. Edit `arma3_hc_config.env`: Steam user, server address, port, password and mods.
+
+3. Log in to Steam once (see [Steam login and Steam Guard](#steam-login-and-steam-guard)):
+
+   ```bash
+   docker compose run --rm updater login
+   ```
+
+4. Download the server files and mods:
+
+   ```bash
+   docker compose up updater
+   ```
+
+5. Start the headless clients:
+
+   ```bash
+   docker compose up -d arma3-client-0 arma3-client-1
+   ```
+
+Remember to allow the headless clients on the server side, for example with `headlessClients[]` and
+`localClient[]` in `server.cfg`, and to place headless client slots in your missions.
+
+## Steam login and Steam Guard
+
+SteamCMD can cache a login session, which avoids both a stored password and Steam Guard prompts on every update:
+
 ```bash
-git clone https://github.com/mschabhuettl/arma3-hc-docker.git
-cd arma3-hc-docker
+docker compose run --rm updater login
 ```
 
-#### 2️⃣ **Create Configuration**
-Edit the `arma3_hc_config.env` file to match your Arma 3 server setup.
+SteamCMD asks for the password and, if the account uses Steam Guard, for the code from the e-mail or the mobile
+app. The session is stored in the `arma3_steam` volume (the home directory of the `arma3` user). Afterwards
+`STEAM_PASS` can be left empty in `arma3_hc_config.env` and the updater logs in with the cached session. If the
+cached session expires, the updater fails with a hint; run the login command again.
 
-#### 3️⃣ **Run Updater**
-Run the updater to download the Arma 3 server files and mods:
+If `STEAM_PASS` is set, the updater passes it to SteamCMD through a temporary script file that is readable only by
+the container user, never on a command line. Steam Guard codes cannot be entered non-interactively, so accounts
+with Steam Guard need the cached login. The password must not contain double quotes.
+
+## Updating
+
+Pull new images, update the game files and mods, then restart the clients so they load the new files:
+
 ```bash
+docker compose pull
 docker compose up updater
+docker compose restart arma3-client-0 arma3-client-1
 ```
 
-#### 4️⃣ **Start Headless Clients**
-Start the headless clients:
-```bash
-docker compose up -d arma3-client-0 arma3-client-1
+## Configuration
+
+All settings are environment variables, read from `arma3_hc_config.env` through `env_file`.
+
+| Variable | Used by | Description | Default |
+|----------|---------|-------------|---------|
+| `STEAM_USER` | updater | Steam user name. Required. | none |
+| `STEAM_PASS` | updater | Steam password. Optional once a cached login exists. | none |
+| `ARMA_HOST` | client | IP address or host name of the Arma 3 server. | `127.0.0.1` |
+| `ARMA_PORT` | client | Port of the Arma 3 server. | `2302` |
+| `ARMA_PASS` | client | Server password. | empty |
+| `ARMA_MODS` | both | Workshop IDs separated by semicolons, e.g. `450814997;463939057`. Loaded as `-mod=mods/@<id>;...`. | none |
+| `HC_NAME_PREFIX` | client | Prefix for the client name; a random 8 character ID is appended. | `arma3_hc_` |
+| `HC_CPU_COUNT` | client | Passed as `-cpuCount`. | not set |
+| `HC_EX_THREADS` | client | Passed as `-exThreads`. | not set |
+| `HC_ADDITIONAL_PARAMS` | client | Extra `arma3server` parameters, separated by spaces. The example file sets `-nosplash -world=empty -nosound`. | empty |
+| `HC_RESTART_DELAY` | client | Seconds to wait before restarting a stopped client. | `10` |
+| `HC_IDLE_TIMEOUT` | client | Restart the client after this many seconds without any output. `0` disables it. Only enable it if your client logs regularly. | `0` |
+
+## Volumes
+
+| Volume | Mounted at | Content |
+|--------|------------|---------|
+| `arma3_data` | `/arma3` | Arma 3 Dedicated Server files |
+| `arma3_mods` | `/arma3/steamapps/workshop/content/107410` | Downloaded workshop mods |
+| `arma3_mods_dir` | `/arma3/mods` | Lowercase mod tree used by the clients |
+| `arma3_logs` | `/logs` | Client logs (clients only) |
+| `arma3_steam` | `/home/arma3` | SteamCMD and the cached Steam login (updater only) |
+
+## Running more headless clients
+
+`docker-compose.yml` defines the shared client settings once (`x-client`). To add a client, add a service with a
+new number:
+
+```yaml
+  arma3-client-2:
+    <<: *client
+    container_name: arma3-client-2
 ```
 
-#### **Prebuilt Images Used**
-The following Docker Hub images are used:
-- `mschabhuettl/arma3-hc-docker-updater:latest`
-- `mschabhuettl/arma3-hc-docker-client:latest`
+Then start it with `docker compose up -d arma3-client-2`. Each headless client needs enough CPU and memory of its
+own, and the server must accept the additional connection.
 
----
+## Logs
 
-### 🛠️ **Option 2: Custom Building**
-If you prefer to build the images locally:
+The client output goes to `docker logs <container>` and to `/logs/<name>.log` in the `arma3_logs` volume. A log file
+is rotated to `<name>.log.1` when it reaches 10 MiB, so each client keeps at most about 20 MiB. Every container
+start uses a new name and therefore a new file; remove old files from the volume when you no longer need them.
 
-#### 1️⃣ **Clone the Repository**
+Docker's own log storage is configured in the Docker daemon. Consider limiting it, for example with the
+`max-size` and `max-file` options of the `json-file` or `local` logging driver.
+
+The client image has a health check that reports whether `arma3server` is currently running
+(`docker ps` shows `healthy` or `unhealthy`).
+
+## Building the images yourself
+
+`docker-compose.custom-build.yml` uses the same services, but builds the images from this checkout and tags them
+as `arma3-hc-docker-updater:local` and `arma3-hc-docker-client:local`:
+
 ```bash
-git clone https://github.com/mschabhuettl/arma3-hc-docker.git
-cd arma3-hc-docker
-```
-
-#### 2️⃣ **Build the Updater**
-Build the updater container:
-```bash
-docker compose -f docker-compose.custom-build.yml build updater
-```
-
-#### 3️⃣ **Create Configuration**
-Edit `arma3_hc_config.env` to fit your needs (mods, server details, credentials, etc.).
-
-#### 4️⃣ **Start the Updater**
-Start the updater to download the required Arma 3 server files:
-```bash
+docker compose -f docker-compose.custom-build.yml build
+docker compose -f docker-compose.custom-build.yml run --rm updater login
 docker compose -f docker-compose.custom-build.yml up updater
-```
-
-#### 5️⃣ **Run Headless Clients**
-Start the headless clients:
-```bash
 docker compose -f docker-compose.custom-build.yml up -d arma3-client-0 arma3-client-1
 ```
 
----
+## Upgrading from older versions
 
-## 🔧 **Docker Compose Examples**
+Existing `docker-compose.yml` files and environment files keep working. See [CHANGELOG.md](CHANGELOG.md) for the
+details. In short:
 
-### **Prebuilt Image Compose File**
-```yaml
-services:
-  updater:
-    image: mschabhuettl/arma3-hc-docker-updater:latest
-    container_name: arma3-updater
-    env_file:
-      - ./arma3_hc_config.env
-    volumes:
-      - ./arma3_hc_config.env:/arma3/arma3_hc_config.env
-      - arma3_data:/arma3
-      - arma3_mods:/arma3/steamapps/workshop/content/107410
-      - arma3_mods_dir:/arma3/mods
-    command: /bin/bash -c "source /arma3/arma3_hc_config.env && /arma3/start_updater.sh"
-    restart: "no"
+- The first start of a new image changes the ownership of the existing volumes to the `arma3` user. With large
+  installations this can take a while once.
+- The `command:` lines and the bind mount of `arma3_hc_config.env` are no longer needed. Old compose files that still
+  contain them work, the arguments are ignored.
+- Add the `arma3_steam` volume to the updater (see `docker-compose.yml`) to keep the Steam login between runs.
 
-  arma3-client-0:
-    image: mschabhuettl/arma3-hc-docker-client:latest
-    container_name: arma3-client-0
-    env_file:
-      - ./arma3_hc_config.env
-    volumes:
-      - ./arma3_hc_config.env:/arma3/arma3_hc_config.env
-      - arma3_data:/arma3
-      - arma3_mods:/arma3/steamapps/workshop/content/107410
-      - arma3_mods_dir:/arma3/mods
-      - arma3_logs:/logs
-    command: /bin/bash -c "source /arma3/arma3_hc_config.env && /scripts/start_client.sh"
-    restart: always
+## Image tags
 
-  arma3-client-1:
-    image: mschabhuettl/arma3-hc-docker-client:latest
-    container_name: arma3-client-1
-    env_file:
-      - ./arma3_hc_config.env
-    volumes:
-      - ./arma3_hc_config.env:/arma3/arma3_hc_config.env
-      - arma3_data:/arma3
-      - arma3_mods:/arma3/steamapps/workshop/content/107410
-      - arma3_mods_dir:/arma3/mods
-      - arma3_logs:/logs
-    command: /bin/bash -c "source /arma3/arma3_hc_config.env && /scripts/start_client.sh"
-    restart: always
+| Tag | Source |
+|-----|--------|
+| `latest` | Latest commit on `main` |
+| `<commit sha>` | A specific commit on `main` |
+| `x.y.z`, `x.y`, `x` | Release tags `vx.y.z` |
 
-volumes:
-  arma3_data:
-  arma3_mods:
-  arma3_mods_dir:
-  arma3_logs:
+## Development
+
+```bash
+shellcheck ./*.sh tests/*.sh tests/stubs/*
+hadolint Dockerfile.client Dockerfile.updater
+actionlint
+docker compose -f docker-compose.yml config -q
+docker compose -f docker-compose.custom-build.yml config -q
+tests/run.sh
 ```
 
-**Environment File Example (`arma3_hc_config.env`)**
-```env
-# Steam credentials
-STEAM_USER=your_steam_username
-STEAM_PASS=your_steam_password
+`tests/run.sh` builds both images and tests the scripts in containers with stub versions of `arma3server` and
+`steamcmd`, so no Steam account or game files are needed. CI runs the same checks on every push and pull request
+and publishes images only from `main` and release tags.
 
-# Arma 3 server connection details
-ARMA_HOST=your_server_address
-ARMA_PORT=2302
-ARMA_PASS=your_server_password
+## License
 
-# Arma 3 Mods
-ARMA_MODS="mod1;mod2;mod3"
+MIT, see [LICENSE](LICENSE).
 
-# Headless Client parameters
-HC_NAME_PREFIX=arma3_hc_  # Prefix for the headless client name
+## Acknowledgments
 
-# Additional launch parameters
-HC_ADDITIONAL_PARAMS="-nosplash -world=empty -nosound"
-```
-
----
-
-## 📂 **File Overview**
-- **`arma3_hc_config.env`**: Configuration file with server settings, mods, and credentials.
-- **`docker-compose.yml`**: Defines the services for the updater and headless clients.
-- **`Dockerfile.client`**: Dockerfile to create the container for the headless clients.
-- **`Dockerfile.updater`**: Dockerfile to create the container for updating server files and mods.
-- **`start_client.sh`**: Script executed to start the headless clients.
-- **`start_updater.sh`**: Script executed to update server files and mods.
-
----
-
-## 🔄 **Retry Mechanism**
-
-The startup script has an automatic retry feature to handle issues like:
-- 🚫 **Steam Authentication Errors** (e.g., `Invalid ticket`).
-- 🔌 **Server Disconnections**.
-- ❗ **Unexpected Issues** preventing client connections.
-
----
-
-## ⚙️ **Configuration**
-
-### **Environment Variables**
-
-| Variable               | Description                                  | Default                           |
-|------------------------|----------------------------------------------|-----------------------------------|
-| `STEAM_USER`           | Steam username for logging in.               | None                              |
-| `STEAM_PASS`           | Steam password for logging in.               | None                              |
-| `ARMA_HOST`            | IP address or hostname of the Arma 3 server. | None                              |
-| `ARMA_PORT`            | Port for the Arma 3 server.                  | `2302`                            |
-| `ARMA_PASS`            | Password for the Arma 3 server.              | None                              |
-| `ARMA_MODS`            | List of mods separated by semicolons.        | None                              |
-| `HC_NAME_PREFIX`       | Prefix for the headless client name.         | `arma3_hc_`                       |
-| `HC_ADDITIONAL_PARAMS` | Additional launch parameters for Arma 3.     | `-nosplash -world=empty -nosound` |
-
----
-
-## 🛠️ **Dockerfile Details**
-- **`Dockerfile.client`**: This Dockerfile creates the container for running headless clients. It ensures that the client connects to the specified Arma 3 server and joins as a headless client, improving AI handling.
-- **`Dockerfile.updater`**: This Dockerfile creates the updater container, responsible for downloading and keeping the Arma 3 server files and mods up-to-date.
-
----
-
-## ⚡ **Performance Tips**
-- **Scale Clients**: You can add more headless clients by defining additional services in the `docker-compose.yml` file. This helps distribute the load more effectively.
-- **Resource Allocation**: Ensure your server has enough CPU and RAM, as running multiple headless clients can be resource-intensive.
-- **Use SSDs**: Using SSD storage for `arma3_data` can significantly improve loading times and reduce lag.
-
----
-
-## 📜 **License**
-
-This project is licensed under the MIT License. See the `LICENSE` file for more details.
-
----
-
-## 🤝 **Contributing**
-
-Contributions are always welcome! Feel free to submit a pull request or open an issue to discuss changes. Let's make this project better together! 💡✨
-
----
-
-## 🙏 **Acknowledgments**
-
-Special thanks to [Dan Albert](https://github.com/DanAlbert) for the original Arma 3 headless client Docker image. This project builds upon and improves his foundation. 🙌🎉
-
----
-
-Happy gaming, and may your FPS always be high! 🎮🔥🚀
+Thanks to [Dan Albert](https://github.com/DanAlbert) for the original Arma 3 headless client Docker image this
+project builds on.
