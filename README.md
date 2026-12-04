@@ -147,8 +147,8 @@ The client image has a health check that reports whether `arma3server` is curren
 
 ## Building the images yourself
 
-`docker-compose.custom-build.yml` uses the same services, but builds the images from this checkout and tags them
-as `arma3-hc-docker-updater:local` and `arma3-hc-docker-client:local`:
+`docker-compose.custom-build.yml` defines the same services and volumes, but builds the images from this checkout
+instead of pulling them:
 
 ```bash
 docker compose -f docker-compose.custom-build.yml build

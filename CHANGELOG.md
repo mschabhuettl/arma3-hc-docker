@@ -28,7 +28,7 @@
 - `HC_RESTART_DELAY` now works (default 10 seconds). It was documented before but had no effect.
 - Both compose files no longer bind-mount `arma3_hc_config.env` and no longer set `command:`. Neither had an effect:
   the arguments were ignored by the scripts and the variables came from `env_file`. The client settings are defined
-  once, and `docker-compose.custom-build.yml` extends `docker-compose.yml`.
+  once per file.
 - CI: current action versions, lint (ShellCheck, Hadolint, actionlint, compose config) and container tests before
   the build, no image push for pull requests, GitHub Actions build cache, version tags for `v*` git tags.
   Pushes to `release/*` branches no longer publish images.
