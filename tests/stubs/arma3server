@@ -1,0 +1,27 @@
+#!/bin/bash
+# Stand-in for arma3server. STUB_MODE selects the behaviour:
+#   exit   exit with code 3 after one second
+#   hang   ignore SIGTERM and never print anything again
+#   error  print a "kicked" line after one second, then keep running
+#   flood  print about 11 MB of output, then keep running
+#   run    keep running until SIGTERM
+echo "stub arma3server started: $*"
+case "${STUB_MODE:-run}" in
+  exit)
+    sleep 1
+    exit 3
+    ;;
+  hang)
+    trap '' TERM
+    while :; do sleep 1; done
+    ;;
+  error)
+    sleep 1
+    echo "Player arma3_hc was kicked by the server"
+    ;;
+  flood)
+    yes "flood line padded to make the output grow quickly ....................................." | head -n 120000
+    ;;
+esac
+trap 'exit 0' TERM
+while :; do sleep 1; done
