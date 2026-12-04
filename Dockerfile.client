@@ -1,40 +1,35 @@
 # Dockerfile for Arma 3 Headless Clients
 
-# Use the same base image as the updater to ensure consistency
-FROM ubuntu:latest
+FROM ubuntu:24.04
 
-# Set up apt and configure locales
-RUN apt-get update && apt-get install -y \
-    locales \
-    uuid-runtime \
-    lib32gcc-s1 \
-    && dpkg --add-architecture i386 \
-    && apt-get update && apt-get install -y \
-    lib32stdc++6 \
-    && locale-gen en_US.UTF-8 && \
-    update-locale LANG=en_US.UTF-8 && \
-    apt-get clean && rm -rf /var/lib/apt/lists/*
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Set environment variables for locales
+# Runtime libraries for arma3server, locales and uuidgen. Both images use the
+# same arma3 user (uid 1000) because they share the /arma3 volume.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        lib32gcc-s1 \
+        lib32stdc++6 \
+        locales \
+        uuid-runtime \
+    && locale-gen en_US.UTF-8 \
+    && rm -rf /var/lib/apt/lists/* \
+    && userdel --remove ubuntu \
+    && useradd --uid 1000 --user-group --create-home arma3 \
+    && mkdir -p /arma3 /logs \
+    && chown arma3:arma3 /arma3 /logs
+
 ENV LANG=en_US.UTF-8
 ENV LANGUAGE=en_US:en
 ENV LC_ALL=en_US.UTF-8
 
-# Set working directory
 WORKDIR /arma3
 
-# Copy the start script for the client to a separate directory
-RUN mkdir -p /scripts
-COPY start_client.sh /scripts/start_client.sh
+COPY --chmod=755 entrypoint.sh start_client.sh /scripts/
 
-# Ensure scripts are executable
-RUN chmod +x /scripts/start_client.sh
+# Healthy while an arma3server process started by start_client.sh is running
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["/bin/bash", "-c", "kill -0 \"$(cat /tmp/arma3server.pid)\""]
 
-# Create a logs directory
-RUN mkdir -p /logs
-
-# Launch the Arma 3 Headless Client
-ENTRYPOINT ["/bin/bash", "/scripts/start_client.sh"]
-
-# Additional arguments for arma3server (such as -mod) can be passed as arguments
-CMD []
+# The entrypoint starts as root only to fix volume ownership, then drops to arma3
+ENTRYPOINT ["/scripts/entrypoint.sh", "/scripts/start_client.sh"]

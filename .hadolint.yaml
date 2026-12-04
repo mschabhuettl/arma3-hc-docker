@@ -1,0 +1,4 @@
+ignored:
+  # Ubuntu archives drop old package versions, so exact pins break rebuilds.
+  # The base image tag is pinned instead.
+  - DL3008
