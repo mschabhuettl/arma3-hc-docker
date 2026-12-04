@@ -210,6 +210,18 @@ check "rerun adds new files, drops stale links and removed mods, keeps local fil
   test -L /arma3/mods/@111/addons/new.pbo && ! test -L /arma3/mods/@111/meta.cpp &&
   ! test -e /arma3/mods/@222 && test -f /arma3/mods/@local/Own.pbo'
 
+in_volume "$vol" 'cd /arma3/steamapps/workshop/content/107410/111
+  rm -r Keys && echo key > Keys
+  mv Addons/New.PBO /tmp/x && mkdir Addons/New.PBO && mv /tmp/x Addons/New.PBO/Inner.TXT'
+run_updater "$vol" -e ARMA_MODS='111' > /dev/null 2>&1
+check "rerun handles files that became directories and the other way round" in_volume "$vol" '
+  test -L /arma3/mods/@111/keys &&
+  test "$(readlink /arma3/mods/@111/keys)" = /arma3/steamapps/workshop/content/107410/111/Keys &&
+  test -d /arma3/mods/@111/addons/new.pbo && ! test -L /arma3/mods/@111/addons/new.pbo &&
+  test -L /arma3/mods/@111/addons/new.pbo/inner.txt &&
+  test -f /arma3/steamapps/workshop/content/107410/111/Addons/New.PBO/Inner.TXT &&
+  test "$(find /arma3/steamapps/workshop/content/107410/111 -type l | wc -l)" -eq 0'
+
 new_volume
 run_updater "$vol" -e STUB_EXIT=5 > /dev/null 2>&1
 code=$?

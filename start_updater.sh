@@ -105,10 +105,18 @@ for mod_path in "$MODS_DIR"/*; do
   while IFS= read -r -d '' type && IFS= read -r -d '' rel; do
     link="$mod_dir/${rel,,}"
     if [ "$type" = "d" ]; then
+      # A file in the workshop tree became a directory: replace its link
+      if [ -L "$link" ]; then
+        rm -f "$link"
+      fi
       [ -d "$link" ] || mkdir -p "$link"
     else
+      # A directory in the workshop tree became a file: replace the directory
+      if [ -d "$link" ] && [ ! -L "$link" ]; then
+        rm -rf "$link"
+      fi
       wanted["$link"]=1
-      if [ "${existing["$link"]:-}" != "$mod_path/$rel" ]; then
+      if [ "${existing["$link"]:-}" != "$mod_path/$rel" ] || [ ! -L "$link" ]; then
         ln -sfn "$mod_path/$rel" "$link"
       fi
     fi
@@ -119,7 +127,7 @@ done
 # Drop links into the workshop tree that no longer have a source file, and the
 # directories left empty. Anything else in the mods directory is left alone.
 for link in "${!existing[@]}"; do
-  if [ -z "${wanted["$link"]:-}" ] && [[ "${existing["$link"]}" == "$MODS_DIR"/* ]]; then
+  if [ -L "$link" ] && [ -z "${wanted["$link"]:-}" ] && [[ "${existing["$link"]}" == "$MODS_DIR"/* ]]; then
     rm -f "$link"
   fi
 done
