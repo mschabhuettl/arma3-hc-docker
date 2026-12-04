@@ -1,53 +1,36 @@
+# Same setup as docker-compose.yml, but with images built from this checkout
+
+x-client-build: &client-build
+  image: arma3-hc-docker-client:local
+  build:
+    context: .
+    dockerfile: Dockerfile.client
+
 services:
   updater:
+    extends:
+      file: docker-compose.yml
+      service: updater
+    image: arma3-hc-docker-updater:local
     build:
       context: .
       dockerfile: Dockerfile.updater
-    container_name: arma3-updater
-    env_file:
-      - ./arma3_hc_config.env
-    volumes:
-      - ./arma3_hc_config.env:/arma3/arma3_hc_config.env
-      - arma3_data:/arma3
-      - arma3_mods:/arma3/steamapps/workshop/content/107410
-      - arma3_mods_dir:/arma3/mods
-    command: /bin/bash -c "source /arma3/arma3_hc_config.env && /arma3/start_updater.sh"
-    restart: "no"
 
   arma3-client-0:
-    build:
-      context: .
-      dockerfile: Dockerfile.client
-    container_name: arma3-client-0
-    env_file:
-      - ./arma3_hc_config.env
-    volumes:
-      - ./arma3_hc_config.env:/arma3/arma3_hc_config.env
-      - arma3_data:/arma3
-      - arma3_mods:/arma3/steamapps/workshop/content/107410
-      - arma3_mods_dir:/arma3/mods
-      - arma3_logs:/logs
-    command: /bin/bash -c "source /arma3/arma3_hc_config.env && /scripts/start_client.sh"
-    restart: always
+    extends:
+      file: docker-compose.yml
+      service: arma3-client-0
+    <<: *client-build
 
   arma3-client-1:
-    build:
-      context: .
-      dockerfile: Dockerfile.client
-    container_name: arma3-client-1
-    env_file:
-      - ./arma3_hc_config.env
-    volumes:
-      - ./arma3_hc_config.env:/arma3/arma3_hc_config.env
-      - arma3_data:/arma3
-      - arma3_mods:/arma3/steamapps/workshop/content/107410
-      - arma3_mods_dir:/arma3/mods
-      - arma3_logs:/logs
-    command: /bin/bash -c "source /arma3/arma3_hc_config.env && /scripts/start_client.sh"
-    restart: always
+    extends:
+      file: docker-compose.yml
+      service: arma3-client-1
+    <<: *client-build
 
 volumes:
   arma3_data:
   arma3_mods:
   arma3_mods_dir:
   arma3_logs:
+  arma3_steam:
