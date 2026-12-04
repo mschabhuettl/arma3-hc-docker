@@ -73,6 +73,8 @@ jobs:
           images: |
             mschabhuettl/arma3-hc-docker-${{ matrix.image }}
             ghcr.io/${{ github.repository_owner }}/arma3-hc-docker-${{ matrix.image }}
+          flavor: |
+            latest=false
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,format=long,prefix=,enable={{is_default_branch}}
