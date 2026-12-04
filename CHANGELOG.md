@@ -30,7 +30,8 @@
   the arguments were ignored by the scripts and the variables came from `env_file`. The client settings are defined
   once per file.
 - CI: current action versions, lint (ShellCheck, Hadolint, actionlint, compose config) and container tests before
-  the build, no image push for pull requests, GitHub Actions build cache, version tags for `v*` git tags.
+  the build, no image push for pull requests, GitHub Actions build cache, version tags for `v*` git tags,
+  GHCR login with the built-in `GITHUB_TOKEN`.
   Pushes to `release/*` branches no longer publish images.
 
 ### Added

@@ -2,6 +2,8 @@
 
 FROM ubuntu:24.04
 
+LABEL org.opencontainers.image.source="https://github.com/mschabhuettl/arma3-hc-docker"
+
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Runtime libraries for arma3server, locales and uuidgen. Both images use the
