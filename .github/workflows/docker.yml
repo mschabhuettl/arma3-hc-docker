@@ -1,73 +1,112 @@
-name: Advanced Build and Push Docker CI/CD Workflow
+name: CI
 
 on:
   push:
     branches:
-      - main  # Trigger on pushes to the main branch
-      - "release/*"  # Trigger on release branches
+      - main
+    tags:
+      - "v*"
   pull_request:
     branches:
       - main
-  workflow_dispatch:  # Allow manual triggering
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: ShellCheck
+        run: shellcheck ./*.sh tests/*.sh tests/stubs/*
+
+      - name: Hadolint
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo hadolint/hadolint:v2.15.1 \
+            hadolint Dockerfile.client Dockerfile.updater
+
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+
+      - name: Validate compose files
+        run: |
+          docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.custom-build.yml config -q
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Run container tests
+        run: tests/run.sh
+
   build-and-push:
+    needs: [lint, test]
     runs-on: ubuntu-latest
 
     permissions:
-      contents: read  # Required to read repository contents
-      packages: write  # Required for GitHub Container Registry (GHCR)
+      contents: read
+      packages: write
 
     strategy:
       matrix:
-        architecture: [amd64]  # Only build for amd64
-        image: [updater, client]  # Build both images
+        image: [updater, client]
+
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' }}
 
     steps:
-      # Step 1: Checkout the repository
-      - name: Checkout Code
-        uses: actions/checkout@v3
+      - name: Checkout code
+        uses: actions/checkout@v7
 
-      # Step 2: Log in to Docker Hub
+      # latest and the full commit SHA on main, x.y.z, x.y and x on v* tags
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            mschabhuettl/arma3-hc-docker-${{ matrix.image }}
+            ghcr.io/${{ github.repository_owner }}/arma3-hc-docker-${{ matrix.image }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=long,prefix=,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=ref,event=pr
+
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+        if: env.PUSH == 'true'
+        uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
-      # Step 3: Log in to GitHub Container Registry (GHCR)
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        if: env.PUSH == 'true'
+        uses: docker/login-action@v4
         with:
-          registry: ghcr.io  # Explicitly set the GHCR registry
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GHCR_TOKEN_ARMA3_HC_DOCKER }}
 
-      # Step 4: Set up Docker Buildx
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v2
+        uses: docker/setup-buildx-action@v4
 
-      # Step 5: Cache Docker layers
-      - name: Cache Docker layers
-        uses: actions/cache@v3
-        with:
-          path: /tmp/.buildx-cache
-          key: ${{ runner.os }}-docker-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-docker-
-
-      # Step 6: Build and push the image
-      - name: Build and Push
-        uses: docker/build-push-action@v4
+      - name: Build and push
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile.${{ matrix.image }}
-          platforms: linux/${{ matrix.architecture }}
-          push: true
-          cache-from: type=local,src=/tmp/.buildx-cache
-          cache-to: type=local,dest=/tmp/.buildx-cache
-          tags: |
-            mschabhuettl/arma3-hc-docker-${{ matrix.image }}:latest
-            mschabhuettl/arma3-hc-docker-${{ matrix.image }}:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/arma3-hc-docker-${{ matrix.image }}:latest
-            ghcr.io/${{ github.repository_owner }}/arma3-hc-docker-${{ matrix.image }}:${{ github.sha }}
+          platforms: linux/amd64
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
