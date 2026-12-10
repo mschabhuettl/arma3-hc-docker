@@ -1,0 +1,64 @@
+name: Bug report
+description: The updater or a headless client does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [troubleshooting section](https://github.com/mschabhuettl/arma3-hc-docker#troubleshooting) first.
+        Remove passwords and Steam Guard codes from everything you paste.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part fails?
+      options:
+        - Updater (SteamCMD, server files, mods)
+        - Headless client
+        - Both or not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: images
+    attributes:
+      label: Image versions
+      description: |
+        Output of the following command (replace the container names if yours differ):
+        `docker inspect --format '{{.Config.Image}} {{.Image}} {{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.opencontainers.image.revision"}}' arma3-updater arma3-client-0`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: host
+    attributes:
+      label: Host
+      description: Output of `docker version --format '{{.Server.Version}}'`, `docker compose version` and `uname -a`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: Your compose file if you changed it, and `arma3_hc_config.env` without `STEAM_PASS` and `ARMA_PASS`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: updater-log
+    attributes:
+      label: Updater log
+      description: Complete output of `docker compose up updater` (or `docker logs arma3-updater`).
+      render: text
+  - type: textarea
+    id: client-log
+    attributes:
+      label: Client log
+      description: |
+        Output of `docker logs --tail 200 arma3-client-0` and of `docker ps -a --filter name=arma3`.
+      render: text
