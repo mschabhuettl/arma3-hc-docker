@@ -126,7 +126,8 @@ jobs:
         with:
           name: images
           path: images.tar.gz
-          retention-days: 1
+          # Long enough to re-run a failed publish job with the same images
+          retention-days: 14
 
   # One job per registry, so a failure in one does not stop or hide the other
   publish:
