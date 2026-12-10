@@ -399,12 +399,28 @@ check "a third client block as in the README is valid" test \
   "arma3-client-0 arma3-client-1 arma3-client-2 updater "
 rm -f "$three_clients"
 
-compose up --exit-code-from updater updater > /dev/null 2>&1
-check "compose: updater installs the server (exit $?)" \
-  test "$(docker logs "$PREFIX-updater" 2>&1 | grep -c "Success! App '233780' fully installed.")" -eq 1
-check "compose: Steam user and password come from the example file" test \
+# The steps of the README quick start: login, updater, clients
+output=$(compose up --exit-code-from updater updater 2>&1)
+check "compose: updater without a saved login fails and names the login command (exit $?)" \
+  grep -q "docker compose run --rm updater login" <<< "$output"
+
+# The login needs a terminal, like the one a user has
+printf 'right\nABCDE\n' | STUB_PASSWORD=right STUB_GUARD=1 script -q -e -c \
+  "docker compose -p $PREFIX -f docker-compose.yml -f tests/docker-compose.stubs.yml run --rm updater login" \
+  /dev/null > /dev/null 2>&1
+check "compose: 'run --rm updater login' works on a terminal (exit $?)" test \
+  "$(compose run --rm -T --entrypoint /bin/bash updater -c 'cat /home/arma3/.local/share/Steam/config/config.vdf' 2> /dev/null)" = \
+  "stub session for example_user"
+
+STUB_PASSWORD=right STUB_GUARD=1 compose up --exit-code-from updater updater > /dev/null 2>&1
+code=$?
+output=$(docker logs "$PREFIX-updater" 2>&1)
+check "compose: the login is kept in the arma3_steam volume and used by the updater (exit $code)" \
+  test "$code" -eq 0 -a "$(grep -c "Logging in using cached credentials" <<< "$output")" -eq 1
+check "compose: the updater installs the server" grep -q "Success! App '233780' fully installed." <<< "$output"
+check "compose: the example file has no Steam password" test \
   "$(compose run --rm -T --entrypoint /bin/bash updater -c 'grep ^login /arma3/stub_runscript' 2> /dev/null)" = \
-  'login "example_user" "example_password"'
+  'login "example_user"'
 
 compose up -d arma3-client-0 arma3-client-1 > /dev/null 2>&1
 for i in 0 1; do
@@ -420,19 +436,6 @@ names=$(docker logs "$PREFIX-hc-0" 2>&1 | grep -o -- "-name=.*" | sort -u
 check "compose: the two clients have different names" test "$(sort -u <<< "$names" | wc -l)" -eq 2
 check "compose: each client has its own log file in the shared volume" test \
   "$(docker exec "$PREFIX-hc-0" bash -c 'ls /logs/*.log | wc -l')" -eq 2
-
-# The documented login command, with a terminal like a user has
-printf 'right\nABCDE\n' | STUB_PASSWORD=right STUB_GUARD=1 script -q -e -c \
-  "docker compose -p $PREFIX -f docker-compose.yml -f tests/docker-compose.stubs.yml run --rm updater login" \
-  /dev/null > /dev/null 2>&1
-check "compose: 'run --rm updater login' works on a terminal (exit $?)" test \
-  "$(compose run --rm -T --entrypoint /bin/bash updater -c 'cat /home/arma3/.local/share/Steam/config/config.vdf' 2> /dev/null)" = \
-  "stub session for example_user"
-output=$(STUB_PASSWORD=right STUB_GUARD=1 compose run --rm -T -e STEAM_PASS= updater 2>&1 < /dev/null)
-code=$?
-check "compose: the login is kept in the arma3_steam volume and used by the next update (exit $code)" \
-  test "$code" -eq 0 -a "$(grep -c "Logging in using cached credentials" <<< "$output")" -eq 1
-check "compose: the update finds the installed server" grep -q "Success! App '233780' already up to date." <<< "$output"
 
 compose restart arma3-client-0 > /dev/null 2>&1
 check "compose: a restarted client starts again under a new name" test \
