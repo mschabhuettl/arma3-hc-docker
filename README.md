@@ -11,8 +11,8 @@ Two images are built from this repository and published on Docker Hub:
 | `mschabhuettl/arma3-hc-docker-client` | Runs `arma3server -client` and restarts it whenever it stops or reports a connection problem. |
 
 They are also pushed to GHCR as `ghcr.io/mschabhuettl/arma3-hc-docker-updater` and
-`ghcr.io/mschabhuettl/arma3-hc-docker-client`. Docker Hub is the reference; if a tag from this page is missing on
-GHCR, use Docker Hub.
+`ghcr.io/mschabhuettl/arma3-hc-docker-client`. Docker Hub is the reference; if a tag from this page is missing or
+older on GHCR, use Docker Hub.
 
 Contents: [Quick start](#quick-start) | [Steam login and Steam Guard](#steam-login-and-steam-guard) |
 [Configuration](#configuration) | [Versions and updates](#versions-and-updates) |
