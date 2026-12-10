@@ -215,7 +215,9 @@ args=$(docker logs "$c" 2>&1 | grep "stub arma3server started")
 echo "  $args"
 check "defaults: 127.0.0.1, 2302, no password, name arma3_hc_<8 characters>" \
   grep -qE -- "started: -client -connect=127\.0\.0\.1 -port=2302 -password= -name=arma3_hc_[0-9a-f]{8}$" <<< "$args"
-check "HC_RESTART_DELAY and HC_IDLE_TIMEOUT need no warning by default" test "$(log_count "$c" "Warning")" -eq 0
+# Only the HC_ warnings count: the entrypoint rightly warns about the read-only
+# stub when the checkout belongs to another user than uid 1000, as in CI
+check "HC_RESTART_DELAY and HC_IDLE_TIMEOUT need no warning by default" test "$(log_count "$c" "^Warning: HC_")" -eq 0
 docker rm -f "$c" > /dev/null
 
 start_client run --health-interval=1s --health-start-period=1s --health-start-interval=1s \
