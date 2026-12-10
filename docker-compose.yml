@@ -4,7 +4,7 @@
 #     container_name: arma3-client-2
 
 x-client: &client
-  image: mschabhuettl/arma3-hc-docker-client:latest
+  image: mschabhuettl/arma3-hc-docker-client:${ARMA3_HC_TAG:-latest}
   env_file:
     - ./arma3_hc_config.env
   volumes:
@@ -16,7 +16,7 @@ x-client: &client
 
 services:
   updater:
-    image: mschabhuettl/arma3-hc-docker-updater:latest
+    image: mschabhuettl/arma3-hc-docker-updater:${ARMA3_HC_TAG:-latest}
     container_name: arma3-updater
     env_file:
       - ./arma3_hc_config.env
