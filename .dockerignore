@@ -1,0 +1,5 @@
+# The images only need the scripts
+*
+!entrypoint.sh
+!start_client.sh
+!start_updater.sh
