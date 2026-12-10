@@ -23,6 +23,14 @@ ARMA_PASS=${ARMA_PASS:-}
 if [ $# -gt 0 ]; then
   echo "Note: ignoring command arguments; configuration is read from environment variables only."
 fi
+if ! [[ "$HC_RESTART_DELAY" =~ ^[0-9]+([.][0-9]+)?[smhd]?$ ]]; then
+  echo "Warning: HC_RESTART_DELAY='$HC_RESTART_DELAY' is not a number of seconds, using 10."
+  HC_RESTART_DELAY=10
+fi
+if ! [[ "$HC_IDLE_TIMEOUT" =~ ^[0-9]+$ ]]; then
+  echo "Warning: HC_IDLE_TIMEOUT='$HC_IDLE_TIMEOUT' is not a number of seconds, using 0 (off)."
+  HC_IDLE_TIMEOUT=0
+fi
 
 mkdir -p "$LOG_DIR" "$HOME/.local/share/Arma 3/MPMissionsCache"
 
@@ -53,6 +61,9 @@ for mod in "${mods[@]}"; do
   mod="${mod//[[:space:]]/}"
   if [ -n "$mod" ]; then
     mod_param+="mods/@${mod};"
+    if [ ! -d "/arma3/mods/@${mod}" ]; then
+      echo "Warning: mod directory /arma3/mods/@${mod} not found. Run the updater and check ARMA_MODS."
+    fi
   fi
 done
 if [ -n "$mod_param" ]; then
@@ -109,6 +120,11 @@ shutdown() {
   echo "Received stop signal, stopping headless client $HC_NAME..."
   if [ -n "$child" ]; then
     stop_client "$child"
+    # Keep what the client printed while it shut down
+    drain_until=$((SECONDS + 1))
+    while [ "$SECONDS" -le "$drain_until" ] && IFS= read -r -t 1 -u 3 line; do
+      log_line "$line"
+    done
   fi
   rm -f "$PID_FILE"
   rm -rf "$work_dir"
