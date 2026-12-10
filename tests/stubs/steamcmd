@@ -1,7 +1,11 @@
 #!/bin/bash
-# Stand-in for steamcmd. It records its arguments and runscript, prints the
-# lines the real tool prints and uses its exit codes: 5 for a failed login,
-# 8 for a failed app_update, 0 even when a workshop download fails.
+# Stand-in for steamcmd. It records its arguments and runscript and behaves
+# like the real tool where that could be observed without a Steam account:
+#   exit 5, "No cached credentials and @NoPromptForPassword is set"
+#   exit 8, "ERROR! Failed to install app '233780' (No subscription)"
+#   exit 0, "ERROR! Download item <id> failed (Failure)."
+# The password and Steam Guard dialogue and the success lines are modelled
+# on SteamCMD output as documented by its users, not on a real session.
 #
 #   STUB_PASSWORD    the only password that is accepted (default: any)
 #   STUB_GUARD=1     the account uses Steam Guard: a password alone is not
