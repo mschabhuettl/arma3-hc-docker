@@ -43,15 +43,19 @@ mods=()
 IFS=';' read -ra mod_entries <<< "${ARMA_MODS:-}"
 for mod in "${mod_entries[@]}"; do
   mod="${mod//[[:space:]]/}"
-  if [ -n "$mod" ]; then
+  if [[ "$mod" =~ ^[0-9]+$ ]]; then
     mods+=("$mod")
+  elif [ -n "$mod" ]; then
+    echo "Warning: ARMA_MODS entry '$mod' is not a numeric workshop ID and is not downloaded." \
+      "The clients will look for it in $LOWERCASE_MODS_DIR/@$mod."
   fi
 done
 
 # The login line lives in a private temporary file, so the password never
 # appears on a command line. SteamCMD does not echo login commands.
 runscript=$(mktemp)
-trap 'rm -f "$runscript"' EXIT
+steam_log=$(mktemp)
+trap 'rm -f "$runscript" "$steam_log"' EXIT
 {
   echo "@ShutdownOnFailedCommand 1"
   echo "@NoPromptForPassword 1"
@@ -70,19 +74,47 @@ trap 'rm -f "$runscript"' EXIT
 
 echo "Running SteamCMD to update Arma 3 server files and ${#mods[@]} mod(s)..."
 status=0
-"$STEAMCMD" +runscript "$runscript" || status=$?
+# Standard input is closed, so a password or Steam Guard prompt fails at once
+# instead of waiting for an answer nobody can give.
+"$STEAMCMD" +runscript "$runscript" < /dev/null 2>&1 | tee "$steam_log" || status=$?
 if [ "$status" -ne 0 ]; then
   >&2 echo "Error: Arma 3 Dedicated Server installation/update failed (SteamCMD exit code $status)."
-  if [ -z "${STEAM_PASS:-}" ]; then
+  if grep -q "No subscription" "$steam_log"; then
+    >&2 echo "The Steam account $STEAM_USER does not own Arma 3, which is required to download the server files."
+  elif grep -q "Invalid Password" "$steam_log"; then
+    >&2 echo "Steam rejected the password. Check STEAM_USER and STEAM_PASS," \
+      "or leave STEAM_PASS empty and run: docker compose run --rm updater login"
+  elif grep -q -i -E "Steam Guard|Two-factor|Auth Code" "$steam_log"; then
+    >&2 echo "The account is protected by Steam Guard, so a password alone is not enough." \
+      "Log in once with: docker compose run --rm updater login"
+  elif grep -q "Rate Limit" "$steam_log"; then
+    >&2 echo "Steam blocks logins for a while after too many attempts. Wait before you try again."
+  elif [ -z "${STEAM_PASS:-}" ]; then
     >&2 echo "STEAM_PASS is empty, so a cached login is required. Run: docker compose run --rm updater login"
   fi
   exit 1
 fi
 echo "Arma 3 Dedicated Server installation/update completed successfully."
 
+# SteamCMD exits with code 0 even when a workshop download failed
+failed_mods=()
+for mod in "${mods[@]}"; do
+  if grep -q -E "ERROR!.*item ${mod}([^0-9]|\$)" "$steam_log" || [ -z "$(ls -A "$MODS_DIR/$mod" 2>/dev/null)" ]; then
+    failed_mods+=("$mod")
+  fi
+done
+finish() {
+  if [ "${#failed_mods[@]}" -gt 0 ]; then
+    >&2 echo "Error: SteamCMD could not download ${#failed_mods[@]} mod(s): ${failed_mods[*]}." \
+      "Check the workshop IDs and run the updater again."
+    exit 1
+  fi
+  exit 0
+}
+
 if [ ! -d "$MODS_DIR" ]; then
   echo "No mods found in $MODS_DIR."
-  exit 0
+  finish
 fi
 
 # Mirror every mod as @<id> with lowercase paths. Only links that are missing
@@ -133,3 +165,4 @@ for link in "${!existing[@]}"; do
 done
 find "$LOWERCASE_MODS_DIR" -mindepth 1 -depth -type d -empty -delete
 echo "Lowercase mods updated successfully."
+finish
