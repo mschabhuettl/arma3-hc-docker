@@ -1,6 +1,6 @@
 # Dockerfile for Arma 3 Headless Clients
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 LABEL org.opencontainers.image.source="https://github.com/mschabhuettl/arma3-hc-docker"
 
