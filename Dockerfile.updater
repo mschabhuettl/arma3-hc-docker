@@ -8,10 +8,12 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # steamcmd is an i386 package from multiverse (enabled in the base image).
 # Both images use the same arma3 user (uid 1000) because they share /arma3.
+# The upgrade brings in security fixes that the base image does not have yet.
 RUN dpkg --add-architecture i386 \
     && echo "steam steam/question select I AGREE" | debconf-set-selections \
     && echo "steam steam/license note ''" | debconf-set-selections \
     && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates \
         locales \
