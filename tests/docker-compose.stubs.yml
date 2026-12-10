@@ -1,0 +1,21 @@
+# Override for tests/run.sh: runs the services of docker-compose.yml with the
+# images under test and the stand-ins for steamcmd and arma3server.
+
+services:
+  updater:
+    image: ${UPDATER_IMAGE}
+    container_name: ${PREFIX}-updater
+    environment:
+      - STUB_PASSWORD
+      - STUB_GUARD
+    volumes:
+      - ./tests/stubs/steamcmd:/usr/games/steamcmd:ro
+      - ./tests/stubs:/stubs:ro
+
+  arma3-client-0:
+    image: ${CLIENT_IMAGE}
+    container_name: ${PREFIX}-hc-0
+
+  arma3-client-1:
+    image: ${CLIENT_IMAGE}
+    container_name: ${PREFIX}-hc-1
