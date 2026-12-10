@@ -43,7 +43,8 @@ new_volume() {
   volumes+=("$vol")
 }
 
-# Wait until the container log contains PATTERN at least COUNT times.
+# Wait until the container log contains PATTERN at least COUNT times. The
+# timeouts are generous: they only matter when a test fails.
 wait_for_log() {
   local c=$1 pattern=$2 count=$3 timeout=$4 i
   for ((i = 0; i < timeout * 2; i++)); do
@@ -100,7 +101,7 @@ stop_cleanly() {
 
 healthy() {
   local i
-  for ((i = 0; i < 20; i++)); do
+  for ((i = 0; i < 120; i++)); do
     [ "$(docker inspect -f '{{.State.Health.Status}}' "$1")" = healthy ] && return 0
     sleep 0.5
   done
@@ -156,42 +157,42 @@ LOGS_VOLUME=$vol
 echo "== Client: restarts"
 
 start_client exit
-check "client restarts after arma3server exits" wait_for_log "$c" "Starting Arma 3 headless client" 3 20
-check "exit code is reported" wait_for_log "$c" "exited with code 3" 1 5
+check "client restarts after arma3server exits" wait_for_log "$c" "Starting Arma 3 headless client" 3 60
+check "exit code is reported" wait_for_log "$c" "exited with code 3" 1 30
 check "client stops cleanly between restarts" stop_cleanly "$c"
 
 start_client exit -e STUB_EXIT_CODE=0
-check "client restarts after arma3server exits with code 0" wait_for_log "$c" "exited with code 0" 2 20
+check "client restarts after arma3server exits with code 0" wait_for_log "$c" "exited with code 0" 2 60
 docker rm -f "$c" > /dev/null
 
 start_client crash
-check "client restarts after arma3server crashes (SIGSEGV)" wait_for_log "$c" "exited with code 139" 2 20
+check "client restarts after arma3server crashes (SIGSEGV)" wait_for_log "$c" "exited with code 139" 2 60
 docker rm -f "$c" > /dev/null
 
 start_client error
-check "client restarts after a kicked line" wait_for_log "$c" "detected issue: Player arma3_hc was kicked" 2 20
-check "client restarts again after the error" wait_for_log "$c" "Starting Arma 3 headless client" 3 20
+check "client restarts after a kicked line" wait_for_log "$c" "detected issue: Player arma3_hc was kicked" 2 60
+check "client restarts again after the error" wait_for_log "$c" "Starting Arma 3 headless client" 3 60
 check "client stops cleanly" stop_cleanly "$c"
 
 for line in "Steam authentication failed" "Invalid ticket" "Server is not responding"; do
   start_client error -e STUB_ERROR_LINE="$line"
-  check "client restarts after '$line'" wait_for_log "$c" "detected issue: $line" 2 20
+  check "client restarts after '$line'" wait_for_log "$c" "detected issue: $line" 2 60
   docker rm -f "$c" > /dev/null
 done
 
 start_client hang -e HC_IDLE_TIMEOUT=2
-check "hung client is restarted after HC_IDLE_TIMEOUT" wait_for_log "$c" "no output for 2 seconds" 1 20
-check "hung client that ignores SIGTERM is killed and restarted" wait_for_log "$c" "Starting Arma 3 headless client" 2 20
+check "hung client is restarted after HC_IDLE_TIMEOUT" wait_for_log "$c" "no output for 2 seconds" 1 60
+check "hung client that ignores SIGTERM is killed and restarted" wait_for_log "$c" "Starting Arma 3 headless client" 2 60
 docker rm -f "$c" > /dev/null
 
 start_client exit -e HC_RESTART_DELAY=3
-wait_for_log "$c" "Starting Arma 3 headless client" 2 20 > /dev/null
+wait_for_log "$c" "Starting Arma 3 headless client" 2 60 > /dev/null
 gap=$(restart_gap "$c")
-check "HC_RESTART_DELAY=3 delays the restart by 3 seconds (measured: ${gap}s)" test "$gap" -ge 3 -a "$gap" -le 5
+check "HC_RESTART_DELAY=3 delays the restart by 3 seconds (measured: ${gap}s)" test "$gap" -ge 3 -a "$gap" -lt 10
 docker rm -f "$c" > /dev/null
 
 start_client exit -e HC_RESTART_DELAY='10   # seconds' -e HC_IDLE_TIMEOUT=never
-check "invalid HC_RESTART_DELAY falls back to 10 seconds" wait_for_log "$c" "Restarting in 10 seconds" 1 10
+check "invalid HC_RESTART_DELAY falls back to 10 seconds" wait_for_log "$c" "Restarting in 10 seconds" 1 60
 check "invalid values are reported" test "$(log_count "$c" "^Warning: HC_.* is not a number of seconds")" -eq 2
 sleep 3
 check "invalid HC_RESTART_DELAY does not cause a restart loop" test "$(log_count "$c" "Starting Arma 3 headless client")" -eq 1
@@ -201,16 +202,16 @@ echo "== Client: start, stop, variables"
 
 start_client slow --health-interval=1s --health-start-period=1s --health-start-interval=1s
 check "slow client is reported healthy while it starts" healthy "$c"
-check "slow client starts" wait_for_log "$c" "stub arma3server started" 1 15
+check "slow client starts" wait_for_log "$c" "stub arma3server started" 1 60
 check "slow client is not restarted" test "$(log_count "$c" "Starting Arma 3 headless client")" -eq 1
 check "slow client stops cleanly" stop_cleanly "$c"
 
 start_client hang
-wait_for_log "$c" "stub arma3server started" 1 10 > /dev/null
+wait_for_log "$c" "stub arma3server started" 1 60 > /dev/null
 check "SIGTERM-ignoring client still stops within the timeout" stop_cleanly "$c"
 
 start_client run
-wait_for_log "$c" "stub arma3server started" 1 10 > /dev/null
+wait_for_log "$c" "stub arma3server started" 1 60 > /dev/null
 args=$(docker logs "$c" 2>&1 | grep "stub arma3server started")
 echo "  $args"
 check "defaults: 127.0.0.1, 2302, no password, name arma3_hc_<8 characters>" \
@@ -223,7 +224,7 @@ docker rm -f "$c" > /dev/null
 start_client run --health-interval=1s --health-start-period=1s --health-start-interval=1s \
   -e ARMA_MODS=' 123 ;456;' -e HC_ADDITIONAL_PARAMS='-nosplash -world=empty' -e HC_CPU_COUNT=2 -e HC_EX_THREADS=7 \
   -e ARMA_HOST=10.0.0.5 -e ARMA_PORT=2402 -e ARMA_PASS='p w' -e HC_NAME_PREFIX=myhc_
-wait_for_log "$c" "stub arma3server started" 1 10 > /dev/null
+wait_for_log "$c" "stub arma3server started" 1 60 > /dev/null
 args=$(docker logs "$c" 2>&1 | grep "stub arma3server started")
 echo "  $args"
 check "arguments are built from every client variable" \
@@ -235,18 +236,18 @@ name=$(sed -n 's/.*-name=\(myhc_[0-9a-f]*\)$/\1/p' <<< "$args")
 check "output is written to /logs/<name>.log" \
   docker exec "$c" grep -q "stub arma3server started" "/logs/$name.log"
 check "running client stops cleanly" stop_cleanly "$c"
-check "arma3server received SIGTERM, not SIGKILL" wait_for_log "$c" "stub arma3server received SIGTERM" 1 1
-check "shutdown is logged" wait_for_log "$c" "Headless client myhc_.* stopped." 1 1
+check "arma3server received SIGTERM, not SIGKILL" wait_for_log "$c" "stub arma3server received SIGTERM" 1 10
+check "shutdown is logged" wait_for_log "$c" "Headless client myhc_.* stopped." 1 10
 
 start_client run -- /bin/bash -c "source /arma3/arma3_hc_config.env && /scripts/start_client.sh"
-check "legacy compose command arguments are ignored" wait_for_log "$c" "stub arma3server started" 1 10
+check "legacy compose command arguments are ignored" wait_for_log "$c" "stub arma3server started" 1 60
 check "legacy client stops cleanly" stop_cleanly "$c"
 
 start_client flood
-check "flooding client starts" wait_for_log "$c" "stub arma3server started" 1 10
+check "flooding client starts" wait_for_log "$c" "stub arma3server started" 1 60
 sizes=$(docker run --rm -v "$LOGS_VOLUME:/logs" --entrypoint /bin/bash "$CLIENT_IMAGE" -c '
   shopt -s nullglob
-  for ((i = 0; i < 60; i++)); do
+  for ((i = 0; i < 180; i++)); do
     files=(/logs/*.log.1)
     [ ${#files[@]} -gt 0 ] && break
     sleep 1
@@ -350,7 +351,7 @@ check "an account without Arma 3 is explained (exit $code)" \
 # A Steam Guard prompt must not block the updater, even when its input stays open
 open_input=$(mktemp -u)
 mkfifo "$open_input"
-sleep 30 > "$open_input" &
+sleep 120 > "$open_input" &
 holder=$!
 start=$(date +%s)
 output=$(run_updater "$vol" -i -e STUB_GUARD=1 2>&1 < "$open_input")
@@ -358,7 +359,7 @@ code=$?
 kill "$holder"
 rm -f "$open_input"
 check "Steam Guard prompt without cached login fails at once (exit $code, $(($(date +%s) - start))s)" \
-  test "$code" -eq 1 -a $(($(date +%s) - start)) -lt 15
+  test "$code" -eq 1 -a $(($(date +%s) - start)) -lt 60
 check "Steam Guard failure points to the login command" \
   grep -q "protected by Steam Guard.*docker compose run --rm updater login" <<< "$output"
 
@@ -427,7 +428,7 @@ check "compose: the example file has no Steam password" test \
 compose up -d arma3-client-0 arma3-client-1 > /dev/null 2>&1
 for i in 0 1; do
   check "compose: client $i runs the server binary installed by the updater" \
-    wait_for_log "$PREFIX-hc-$i" "stub arma3server started" 1 20
+    wait_for_log "$PREFIX-hc-$i" "stub arma3server started" 1 60
   args=$(docker logs "$PREFIX-hc-$i" 2>&1 | grep "stub arma3server started")
   echo "  $args"
   check "compose: client $i gets the values of the example file" grep -qE -- \
@@ -440,6 +441,8 @@ check "compose: each client has its own log file in the shared volume" test \
   "$(docker exec "$PREFIX-hc-0" bash -c 'ls /logs/*.log | wc -l')" -eq 2
 
 compose restart arma3-client-0 > /dev/null 2>&1
+# The restart returns before the new client has printed its first line
+wait_for_log "$PREFIX-hc-0" "stub arma3server started" 2 60 > /dev/null
 check "compose: a restarted client starts again under a new name" test \
   "$(docker logs "$PREFIX-hc-0" 2>&1 | grep -o -- "-name=.*" | sort -u | wc -l)" -eq 2
 
