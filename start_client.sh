@@ -122,7 +122,7 @@ shutdown() {
     stop_client "$child"
     # Keep what the client printed while it shut down
     drain_until=$((SECONDS + 1))
-    while [ "$SECONDS" -le "$drain_until" ] && IFS= read -r -t 1 -u 3 line; do
+    while [ "$SECONDS" -le "$drain_until" ] && IFS= read -r -t 0.2 -u 3 line 2> /dev/null; do
       log_line "$line"
     done
   fi
