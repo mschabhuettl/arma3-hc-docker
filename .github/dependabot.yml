@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Reports new Ubuntu releases for the FROM lines of both Dockerfiles. The
+  # 24.04 tag itself is not pinned to a digest: the weekly rebuild in
+  # .github/workflows/docker.yml pulls the current one.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
